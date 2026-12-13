@@ -83,7 +83,7 @@ export const CLASSES = {
     color: '#54683f', trim: '#cfe08a', skin: '#7a8c5a',
   },
   warlord: {
-    name: 'Warlord', title: 'The Ashen Tyrant', hp: 48, move: 4, speed: 7, atk: 12, def: 4,
+    name: 'Warlord', title: 'The Ashen Tyrant', hp: 44, move: 4, speed: 7, atk: 12, def: 4,
     minRange: 1, maxRange: 1, hit: 88, crit: 14, weapon: 'Tyrant Axe',
     special: 'Tyrant Sweep', specialBlurb: 'Sweeps every adjacent foe.',
     passive: 'Dread Banner: nearby enemies lose 10% hit chance.',

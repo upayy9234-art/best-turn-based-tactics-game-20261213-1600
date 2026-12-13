@@ -1,6 +1,10 @@
 // All drawing: terrain, unit silhouettes, range overlays, turn-order strip,
 // forecast panel and screens. Reads state, never mutates it.
 import { VIEW_W, VIEW_H, COLS, ROWS, TILE, BOARD_X, BOARD_Y, CLASSES, TERRAIN, tileCenter } from './config.js';
+import { MAPS } from './maps.js';
+import { DIFFICULTIES } from './campaign.js';
+
+const CLASS_GLYPH = { knight: 'K', lancer: 'L', archer: 'A', mage: 'M', cleric: 'C', brute: 'B', stinger: 'S', hexer: 'H', skitter: 'W', warlord: '★' };
 
 const INK = '#f3e9d2';
 const DIM = '#b8a888';
@@ -38,8 +42,25 @@ function drawTile(ctx, state, x, y, t) {
   const px = BOARD_X + x * TILE, py = BOARD_Y + y * TILE;
   const ch = state.grid[y][x];
   const checker = (x + y) % 2 === 0;
-  const base = { '.': checker ? '#5d7a43' : '#55703d', '=': '#9a7d55', F: checker ? '#47663a' : '#406034', H: checker ? '#7d8a4c' : '#748243', '~': '#2e5f7a', B: '#8a6f4d', '#': '#5a5a63', S: '#8f855f' }[ch];
+  const base = { '.': checker ? '#64824a' : '#587440', '=': '#a8895e', F: checker ? '#4c6e3e' : '#436335', H: checker ? '#87934f' : '#7a8646', '~': '#2b6584', B: '#96754f', '#': '#62626c', S: '#9a8f66' }[ch];
+  const grad = ctx.createLinearGradient(px, py, px, py + TILE);
+  grad.addColorStop(0, base); grad.addColorStop(1, 'rgba(0,0,0,0.07)');
   ctx.fillStyle = base; ctx.fillRect(px, py, TILE, TILE);
+  ctx.fillStyle = grad; ctx.fillRect(px, py, TILE, TILE);
+  if ('.FH'.includes(ch)) {
+    ctx.strokeStyle = 'rgba(30,52,26,0.55)'; ctx.lineWidth = 1.6;
+    for (let i = 0; i < 4; i++) {
+      const gx = px + 8 + hash(x * 11 + i, y * 5) * (TILE - 16);
+      const gy = py + 14 + hash(x * 5, y * 11 + i) * (TILE - 20);
+      ctx.beginPath(); ctx.moveTo(gx, gy); ctx.lineTo(gx - 2.5, gy - 6);
+      ctx.moveTo(gx + 3, gy); ctx.lineTo(gx + 5, gy - 7); ctx.stroke();
+    }
+    if (hash(x, y * 3) > 0.72) {
+      ctx.fillStyle = hash(y, x) > 0.5 ? '#e8d06a' : '#e8e3f0';
+      const fx = px + 12 + hash(x * 3, y) * 48, fy = py + 12 + hash(x, y * 7) * 48;
+      for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.arc(fx + Math.cos(i * 1.57) * 3, fy + Math.sin(i * 1.57) * 3, 2.2, 0, Math.PI * 2); ctx.fill(); }
+    }
+  }
   // speckles
   ctx.fillStyle = 'rgba(0,0,0,0.13)';
   for (let i = 0; i < 5; i++) {
@@ -101,7 +122,7 @@ function drawTile(ctx, state, x, y, t) {
     ctx.fillStyle = 'rgba(70,52,30,0.35)';
     ctx.fillRect(px, py + 12, TILE, 4); ctx.fillRect(px, py + TILE - 16, TILE, 4);
   }
-  ctx.strokeStyle = 'rgba(20,26,16,0.35)'; ctx.lineWidth = 1;
+  ctx.strokeStyle = 'rgba(16,22,12,0.5)'; ctx.lineWidth = 1.2;
   ctx.strokeRect(px + 0.5, py + 0.5, TILE - 1, TILE - 1);
 }
 
@@ -118,7 +139,7 @@ export function drawUnitFigure(ctx, unit, px, py, t, scale = 1) {
   ctx.fillStyle = 'rgba(0,0,0,0.32)';
   ctx.beginPath(); ctx.ellipse(0, 2, 17, 5.5, 0, 0, Math.PI * 2); ctx.fill();
   ctx.translate(0, bob - 24);
-  const cloak = unit.cls === 'skitter' ? c.color : unit.side === 'enemy' ? '#4a3540' : c.color;
+  const cloak = c.color; // class colour on both sides: silhouettes stay distinct
 
   if (unit.cls === 'skitter') {
     ctx.fillStyle = cloak;
@@ -141,6 +162,7 @@ export function drawUnitFigure(ctx, unit, px, py, t, scale = 1) {
   if (['mage', 'cleric', 'hexer'].includes(unit.cls)) {
     ctx.fillStyle = cloak;
     ctx.beginPath(); ctx.moveTo(-9, 26); ctx.lineTo(-6, -4); ctx.lineTo(7, -4); ctx.lineTo(11, 26); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = 'rgba(18,12,10,0.65)'; ctx.lineWidth = 1.8; ctx.stroke();
     ctx.fillStyle = c.trim; ctx.fillRect(-9, 21, 20, 3.5);
   } else {
     ctx.strokeStyle = '#33302e'; ctx.lineWidth = 6; ctx.lineCap = 'round';
@@ -149,6 +171,8 @@ export function drawUnitFigure(ctx, unit, px, py, t, scale = 1) {
     ctx.beginPath(); ctx.moveTo(4, 8); ctx.lineTo(8 - step, 25); ctx.stroke();
     ctx.fillStyle = cloak;
     rr(ctx, -10, -14, 20, 24, 6); ctx.fill();
+    ctx.strokeStyle = 'rgba(18,12,10,0.65)'; ctx.lineWidth = 1.8; ctx.stroke();
+    if (unit.side === 'enemy') { ctx.fillStyle = 'rgba(120,20,30,0.35)'; rr(ctx, -10, -14, 20, 9, 5); ctx.fill(); }
     ctx.fillStyle = c.trim; ctx.fillRect(-10, 3, 20, 4);
   }
   // head
@@ -269,9 +293,25 @@ function drawUnit(ctx, state, unit, t, ui) {
     ctx.beginPath(); ctx.arc(px, py - 6, 27, 0, Math.PI * 2); ctx.fill();
     ctx.globalAlpha = 1;
   }
-  drawUnitFigure(ctx, unit, px, py, t, 1);
+  drawUnitFigure(ctx, unit, px, py, t, 1.16);
+  // class badge: one letter, readable even when the board is shrunk
+  ctx.fillStyle = CLASSES[unit.cls].color;
+  ctx.beginPath(); ctx.arc(px - 32, py + 34, 9, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = unit.side === 'player' ? '#bfe0ff' : '#ffb3a6'; ctx.lineWidth = 1.8; ctx.stroke();
+  text(ctx, CLASS_GLYPH[unit.cls], px - 32, py + 34.5, 10.5, '#fff', 'center', 900);
+  const isTarget = ui.forecast && ui.forecast.defender === unit;
+  if (isActive || isTarget) {
+    ctx.font = '800 12px Georgia, serif';
+    const label = `${unit.name} · ${CLASSES[unit.cls].name}`;
+    const lw = ctx.measureText(label).width + 14;
+    ctx.fillStyle = isTarget ? 'rgba(90,22,18,0.92)' : 'rgba(20,34,52,0.92)';
+    const tagY = isTarget && !isActive ? py - 100 : py - 78;
+    rr(ctx, px - lw / 2, tagY, lw, 19, 6); ctx.fill();
+    ctx.strokeStyle = isTarget ? '#ff8a7a' : GOLD; ctx.lineWidth = 1.4; ctx.stroke();
+    text(ctx, label, px, tagY + 10, 12, '#fff', 'center', 800);
+  }
   // hp bar
-  const w = 46, frac = Math.max(0, unit.hp / unit.maxHp);
+  const w = 50, frac = Math.max(0, unit.hp / unit.maxHp);
   ctx.fillStyle = 'rgba(12,10,14,0.78)'; rr(ctx, px - w / 2 - 1, py + 30, w + 2, 8, 3); ctx.fill();
   ctx.fillStyle = frac > 0.5 ? '#7bc96f' : frac > 0.25 ? '#e8c15a' : '#e05a4e';
   if (frac > 0) { rr(ctx, px - w / 2, py + 31, w * frac, 6, 3); ctx.fill(); }
@@ -300,7 +340,7 @@ function drawTopBar(ctx, state, t) {
   text(ctx, `ROUND ${state.round}`, 330, 32, 17, INK, 'left', 800);
   const foes = state.units.filter((u) => u.alive && u.side === 'enemy').length;
   const heroes = state.units.filter((u) => u.alive && u.side === 'player').length;
-  text(ctx, `Heroes ${heroes}  ·  Foes ${foes}`, 330, 60, 14, DIM);
+  text(ctx, `Heroes ${heroes}  ·  Foes ${foes}  ·  Party Lv ${state.campaign.level}`, 330, 60, 14, DIM);
   // turn order strip
   text(ctx, 'TURN ORDER', 560, 24, 11, DIM, 'left', 800);
   const order = state.order.map((id) => state.units.find((u) => u.id === id)).filter((u) => u && u.alive);
@@ -314,7 +354,12 @@ function drawTopBar(ctx, state, t) {
     ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, active ? 22 : 18, 0, Math.PI * 2); ctx.clip();
     drawUnitFigure(ctx, u, cx, cy + 14, t, 0.74);
     ctx.restore();
-    if (u.acted) { ctx.fillStyle = 'rgba(10,8,14,0.34)'; ctx.beginPath(); ctx.arc(cx, cy, 19, 0, Math.PI * 2); ctx.fill(); }
+    if (u.acted) {
+      ctx.fillStyle = 'rgba(10,8,14,0.42)'; ctx.beginPath(); ctx.arc(cx, cy, 19, 0, Math.PI * 2); ctx.fill();
+      text(ctx, '✓', cx + 12, cy - 13, 13, '#9fe8a8', 'center', 900);
+    }
+    text(ctx, CLASS_GLYPH[u.cls], cx + 15, cy + 16, 10, u.side === 'player' ? '#bfe0ff' : '#ffb3a6', 'center', 900);
+    if (active) text(ctx, 'NOW', cx, cy - 31, 10, GOLD, 'center', 900);
     const frac = u.hp / u.maxHp;
     ctx.strokeStyle = frac > 0.5 ? '#7bc96f' : '#e8c15a'; ctx.lineWidth = 3;
     ctx.beginPath(); ctx.arc(cx, cy, active ? 26 : 22, Math.PI * 0.75, Math.PI * 0.75 + frac * Math.PI * 1.5); ctx.stroke();
@@ -344,7 +389,7 @@ function drawSidebar(ctx, state, ui, t) {
     rr(ctx, x + 14, y + 12, 66, 66, 10); ctx.stroke();
     text(ctx, focus.name, x + 94, y + 26, 22, INK, 'left', 900);
     text(ctx, `${c.name} · ${c.title}`, x + 94, y + 50, 14, GOLD);
-    text(ctx, focus.side === 'player' ? 'YOUR HERO' : 'ENEMY', x + 94, y + 70, 11.5, focus.side === 'player' ? '#6eb4ff' : '#ff8a7a', 'left', 900);
+    text(ctx, focus.side === 'player' ? `YOUR HERO · PARTY LV ${state.campaign.level}` : 'ENEMY', x + 94, y + 70, 11.5, focus.side === 'player' ? '#6eb4ff' : '#ff8a7a', 'left', 900);
     // hp
     const frac = focus.hp / focus.maxHp;
     ctx.fillStyle = 'rgba(255,255,255,0.12)'; rr(ctx, x + 14, y + 86, w - 28, 15, 6); ctx.fill();
@@ -369,18 +414,24 @@ function drawSidebar(ctx, state, ui, t) {
   // forecast or terrain card
   if (ui.forecast) {
     const f = ui.forecast;
-    panel(ctx, x + 12, y + 6, w - 24, f.counter ? 156 : 128);
+    panel(ctx, x + 12, y + 6, w - 24, f.counter ? 168 : 142);
     text(ctx, '⚔  DAMAGE FORECAST', x + 26, y + 26, 14, GOLD, 'left', 900);
     text(ctx, `${f.attacker.name}  →  ${f.defender.name}`, x + 26, y + 50, 15.5, INK, 'left', 800);
     text(ctx, `Hit ${f.hit}%`, x + 26, y + 76, 17, f.hit >= 75 ? '#7bc96f' : f.hit >= 50 ? '#e8c15a' : '#e05a4e', 'left', 900);
     text(ctx, `Damage ${f.dmg}${f.lethal ? '  ☠ LETHAL' : ''}`, x + 150, y + 76, 17, INK, 'left', 900);
     text(ctx, `Crit ${f.crit}% (${f.critDmg})`, x + 300, y + 76, 14, DIM, 'left', 800);
-    let ry = y + 100;
+    const hpFrac = f.defender.hp / f.defender.maxHp;
+    const afterFrac = Math.max(0, (f.defender.hp - f.dmg) / f.defender.maxHp);
+    ctx.fillStyle = 'rgba(255,255,255,0.14)'; rr(ctx, x + 26, y + 90, w - 52, 9, 4); ctx.fill();
+    ctx.fillStyle = '#e05a4e'; if (hpFrac > 0) { rr(ctx, x + 26, y + 90, (w - 52) * hpFrac, 9, 4); ctx.fill(); }
+    ctx.fillStyle = '#7bc96f'; if (afterFrac > 0) { rr(ctx, x + 26, y + 90, (w - 52) * afterFrac, 9, 4); ctx.fill(); }
+    text(ctx, `HP ${f.defender.hp} → ${Math.max(0, f.defender.hp - f.dmg)}`, x + w - 26, y + 94.5, 11.5, '#fff', 'right', 900);
+    let ry = y + 112;
     for (const r of f.reasons.slice(0, 2)) { text(ctx, '• ' + r, x + 26, ry, 12.5, DIM); ry += 17; }
     if (f.counter) {
-      text(ctx, `Counter: ${f.counter.hit}% for ${f.counter.dmg}`, x + 26, y + 146, 13.5, '#ff8a7a', 'left', 800);
+      text(ctx, `Counter: ${f.counter.hit}% for ${f.counter.dmg}`, x + 26, y + 152, 13.5, '#ff8a7a', 'left', 800);
     }
-    y += (f.counter ? 170 : 142);
+    y += (f.counter ? 182 : 156);
   } else if (ui.hoverTile) {
     const ch = state.grid[ui.hoverTile.y][ui.hoverTile.x];
     const terr = TERRAIN[ch];
@@ -402,9 +453,16 @@ function drawSidebar(ctx, state, ui, t) {
   text(ctx, 'Click: move / attack · Tab: next hero · Esc: cancel · H: help', x + w / 2, 92 + 576 - 14, 12, DIM, 'center');
 }
 
-function drawBottomBar(ctx, state) {
+function drawBottomBar(ctx, state, ui) {
   panel(ctx, 12, 676, 812, 112);
   text(ctx, 'BATTLE LOG', 28, 694, 11.5, DIM, 'left', 900);
+  const legend = [['#50aaff', 'Move'], ['#eb503c', 'Attack range'], ['#c050c8', ui.showThreat ? 'Enemy threat (X)' : 'Threat off (X)'], ['#f2994a', 'Blast'], ['#5adc8c', 'Heal']];
+  let lx = 330;
+  for (const [color, label] of legend) {
+    ctx.fillStyle = color; rr(ctx, lx, 687, 14, 14, 3); ctx.fill();
+    text(ctx, label, lx + 19, 694, 12, INK, 'left', 700);
+    lx += 24 + label.length * 6.8;
+  }
   state.log.slice(-4).forEach((line, i) => {
     text(ctx, line, 28, 716 + i * 19, 14.5, i === Math.min(3, state.log.length - 1) ? INK : DIM);
   });
@@ -415,7 +473,7 @@ function drawBottomBar(ctx, state) {
 }
 
 // ---------- screens ----------
-function drawTitle(ctx, state, t) {
+function drawTitle(ctx, state, ui, t) {
   const g = ctx.createLinearGradient(0, 0, 0, VIEW_H);
   g.addColorStop(0, '#241a33'); g.addColorStop(0.55, '#3d2436'); g.addColorStop(1, '#191423');
   ctx.fillStyle = g; ctx.fillRect(0, 0, VIEW_W, VIEW_H);
@@ -438,27 +496,43 @@ function drawTitle(ctx, state, t) {
     ctx.beginPath(); ctx.arc(640 + Math.cos(a) * 34, 152 + Math.sin(a) * 34, 5, 0, Math.PI * 2); ctx.fill();
   }
   text(ctx, 'ASHEN BANNER', 640, 318, 74, INK, 'center', 900);
-  text(ctx, 'A turn-based tactics campaign in three battles', 640, 368, 21, GOLD, 'center', 700);
-  wrap(ctx, 'Command five heroes against the Ashen Tyrant. Every hero and foe acts in initiative order: move on the grid, use forests and high ground, flank for bonus damage, and read the forecast before you strike — it tells you exactly why a shot might miss.', 340, 416, 600, 16.5, DIM, 24);
+  text(ctx, 'A turn-based tactics campaign in four battles', 640, 362, 21, GOLD, 'center', 700);
+  wrap(ctx, 'Command five heroes against the Ashen Tyrant. Initiative order, terrain cover, flanking, a danger zone that shows where foes can strike, and a forecast that tells you exactly why a shot might miss.', 320, 402, 640, 16, DIM, 23);
+  MAPS.forEach((m, i) => {
+    const mx = 196 + i * 228;
+    panel(ctx, mx, 452, 212, 62);
+    text(ctx, m.name.split(' — ')[0].toUpperCase(), mx + 106, 470, 12, GOLD, 'center', 900);
+    text(ctx, m.name.split(' — ')[1], mx + 106, 492, 14.5, INK, 'center', 800);
+  });
   // hero lineup
   const heroes = state.units.filter((u) => u.side === 'player');
   heroes.forEach((u, i) => {
     const cx = 400 + i * 120;
-    drawUnitFigure(ctx, u, cx, 566, t, 1.5);
-    text(ctx, CLASSES[u.cls].name, cx, 622, 15, INK, 'center', 800);
-    text(ctx, u.name, cx, 644, 12.5, DIM, 'center');
+    drawUnitFigure(ctx, u, cx, 556, t, 1.45);
+    text(ctx, CLASSES[u.cls].name, cx, 610, 15, INK, 'center', 800);
+    text(ctx, CLASSES[u.cls].special, cx, 630, 11.5, GOLD, 'center', 700);
+  });
+  // difficulty selector (click or keys 1-3); rects are read by main's input
+  ui.difficultyRects = DIFFICULTIES.map((d, i) => {
+    const rx = 385 + i * 180, ry = 650;
+    const chosen = state.campaign.difficulty === d.id;
+    rr(ctx, rx, ry, 164, 40, 9);
+    ctx.fillStyle = chosen ? '#8a6420' : 'rgba(44,54,72,0.9)'; ctx.fill();
+    ctx.strokeStyle = chosen ? GOLD : 'rgba(180,200,230,0.45)'; ctx.lineWidth = chosen ? 2.5 : 1.5; ctx.stroke();
+    text(ctx, `${i + 1} · ${d.name}`, rx + 82, ry + 20, 15.5, '#fff', 'center', 900);
+    return { id: d.id, x: rx, y: ry, w: 164, h: 40 };
   });
   const pulse = 0.75 + Math.sin(t * 3.4) * 0.25;
   ctx.globalAlpha = pulse;
-  text(ctx, '▶  CLICK OR PRESS ENTER TO BEGIN', 640, 712, 23, GOLD, 'center', 900);
+  text(ctx, '▶  CLICK OR PRESS ENTER TO BEGIN', 640, 724, 23, GOLD, 'center', 900);
   ctx.globalAlpha = 1;
-  text(ctx, 'Mouse + keyboard · H for help · M for sound', 640, 752, 14, DIM, 'center');
+  text(ctx, 'Mouse + keyboard · X danger zone · H help · M sound', 640, 758, 14, DIM, 'center');
 }
 
 function drawHelp(ctx) {
   ctx.fillStyle = 'rgba(10,8,16,0.82)'; ctx.fillRect(0, 0, VIEW_W, VIEW_H);
-  panel(ctx, 290, 90, 700, 620);
-  text(ctx, 'HOW TO PLAY', 640, 132, 32, GOLD, 'center', 900);
+  panel(ctx, 290, 60, 700, 680);
+  text(ctx, 'HOW TO PLAY', 640, 102, 32, GOLD, 'center', 900);
   const lines = [
     ['Turn order', 'Heroes and foes act one at a time, fastest first. The strip at the top shows who is next.'],
     ['Move, then act', 'Blue tiles are where the active hero can move (terrain costs movement). Then attack, use a special, guard, or wait. Undo takes the move back.'],
@@ -466,37 +540,80 @@ function drawHelp(ctx) {
     ['Terrain', 'Forests give cover, hills extend ranged weapons, shrines heal, rivers and ruin walls block the way. Bridges are chokepoints.'],
     ['Flanking', 'Strike a foe with an ally on its far side for +15% hit and +2 damage. Stingers backstab for far more.'],
     ['Specials', 'Each class has one: Shield Slam stuns, Ember Nova burns a cluster, Mend heals, Piercing Shot ignores cover, Banner Sweep hits everyone adjacent.'],
+    ['Danger zone', 'Purple tiles (toggle X) are where any foe can move and strike next turn. Darker means more foes threaten that square.'],
+    ['Campaign', 'Four missions with rout, boss-slay and shrine-defend objectives. Win to level up and choose one of three party boons; earn up to three stars a mission.'],
     ['Keys', 'Arrows/WASD move the cursor · Enter select · Tab next hero · Space wait · G guard · U undo · Esc cancel · M mute.'],
   ];
-  let y = 182;
+  let y = 150;
   for (const [head, body] of lines) {
     text(ctx, head, 330, y, 16.5, INK, 'left', 900);
     y = wrap(ctx, body, 330, y + 24, 620, 14.5, DIM, 20) + 12;
   }
-  text(ctx, 'Press H or Esc to return', 640, 678, 15, GOLD, 'center', 800);
+  text(ctx, 'Press H or Esc to return', 640, 712, 15, GOLD, 'center', 800);
 }
 
-function drawEnd(ctx, state, t) {
-  ctx.fillStyle = 'rgba(10,8,16,0.72)'; ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+function drawEnd(ctx, state, ui, t) {
+  ctx.fillStyle = 'rgba(10,8,16,0.74)'; ctx.fillRect(0, 0, VIEW_W, VIEW_H);
   const won = state.screen === 'victory';
-  panel(ctx, 340, 190, 600, 400);
-  text(ctx, won ? '★ VICTORY ★' : 'DEFEAT', 640, 262, 56, won ? GOLD : '#e05a4e', 'center', 900);
-  const msg = state.campaignDone
-    ? 'The Ashen Banner falls. The bridge, the wood and the shrine are free — dawn comes back to the valley.'
-    : won ? `${state.map.name} is won. Your heroes catch their breath and march on.`
-      : 'Your heroes fall, and the banner still flies. Study the forecast, use the terrain, and try again.';
-  wrap(ctx, msg, 410, 322, 460, 16.5, DIM, 24);
-  text(ctx, `Rounds: ${state.round}   ·   Foes defeated: ${state.kills}   ·   Heroes standing: ${state.units.filter((u) => u.alive && u.side === 'player').length}`, 640, 428, 15.5, INK, 'center', 800);
-  const label = state.campaignDone ? '▶  PLAY THE CAMPAIGN AGAIN' : won ? '▶  NEXT MISSION' : '▶  RETRY MISSION';
-  const pulse = 0.78 + Math.sin(t * 3.4) * 0.22;
-  ctx.globalAlpha = pulse;
-  text(ctx, label, 640, 508, 23, GOLD, 'center', 900);
-  ctx.globalAlpha = 1;
+  panel(ctx, 250, 96, 780, 608);
+  text(ctx, won ? '★ VICTORY ★' : 'DEFEAT', 640, 152, 54, won ? GOLD : '#e05a4e', 'center', 900);
+  const msg = state.campaignDone && won
+    ? 'The shrine stands, the banner is ash, and dawn comes back to the valley. The campaign is complete!'
+    : won ? `${state.map.name} is won. The party levels up — choose a boon for the road ahead.`
+      : 'Your heroes fall, and the banner still flies. Study the forecast, use the terrain and the danger zone, and try again.';
+  wrap(ctx, msg, 400, 196, 480, 16, DIM, 23);
+  if (won && state.rating) {
+    for (let i = 0; i < 3; i++) {
+      text(ctx, '★', 580 + i * 60, 252, 44, i < state.rating.stars ? GOLD : 'rgba(255,255,255,0.18)', 'center', 900);
+    }
+    text(ctx, state.rating.stars === 3 ? 'Flawless and fast!' : 'Win · all heroes standing · at par speed', 640, 288, 13.5, DIM, 'center', 700);
+  }
+  const rec = state.campaign.record;
+  const stats = [
+    ['Rounds', state.round], ['Foes defeated', state.kills],
+    ['Damage dealt', rec.damageDealt], ['Critical hits', rec.crits],
+    ['Healing done', rec.healing], ['Party level', state.campaign.level],
+  ];
+  stats.forEach(([label, value], i) => {
+    const sx = 400 + (i % 3) * 170, sy = 330 + Math.floor(i / 3) * 52;
+    text(ctx, String(value), sx, sy, 24, INK, 'center', 900);
+    text(ctx, label.toUpperCase(), sx, sy + 22, 10.5, DIM, 'center', 800);
+  });
+  // hero lineup with remaining HP
+  state.units.filter((u) => u.side === 'player').forEach((u, i) => {
+    const cx = 420 + i * 110;
+    ctx.globalAlpha = u.alive ? 1 : 0.35;
+    drawUnitFigure(ctx, u, cx, 478, t, 1.25);
+    ctx.globalAlpha = 1;
+    text(ctx, CLASSES[u.cls].name, cx, 524, 13.5, INK, 'center', 800);
+    text(ctx, u.alive ? `HP ${u.hp}/${u.maxHp}` : 'FALLEN', cx, 543, 11.5, u.alive ? '#9fe8a8' : '#e05a4e', 'center', 800);
+  });
+  ui.boonRects = [];
+  if (won && !state.campaignDone && state.boonOffer.length) {
+    text(ctx, 'CHOOSE A BOON  (click or press 1–3)', 640, 578, 15, GOLD, 'center', 900);
+    state.boonOffer.forEach((boon, i) => {
+      const bx = 300 + i * 238, by = 596;
+      ui.boonRects.push({ x: bx, y: by, w: 222, h: 88 });
+      rr(ctx, bx, by, 222, 88, 10);
+      ctx.fillStyle = 'rgba(44,54,72,0.95)'; ctx.fill();
+      ctx.strokeStyle = GOLD; ctx.lineWidth = 1.8; ctx.stroke();
+      text(ctx, `${i + 1}  ${boon.icon}  ${boon.name}`, bx + 111, by + 24, 15, '#fff', 'center', 900);
+      wrap(ctx, boon.blurb, bx + 16, by + 50, 190, 12.5, DIM, 16);
+    });
+  } else {
+    const totalStars = state.campaign.stars.reduce((a, b) => a + (b || 0), 0);
+    if (won) text(ctx, `Campaign stars: ${totalStars} / ${MAPS.length * 3}   ·   Boons: ${state.campaign.boons.length}`, 640, 592, 15.5, INK, 'center', 800);
+    const label = state.campaignDone && won ? '▶  PLAY THE CAMPAIGN AGAIN' : won ? '▶  NEXT MISSION' : '▶  RETRY MISSION';
+    const pulse = 0.78 + Math.sin(t * 3.4) * 0.22;
+    ctx.globalAlpha = pulse;
+    text(ctx, label, 640, 648, 23, GOLD, 'center', 900);
+    ctx.globalAlpha = 1;
+  }
 }
 
 export function draw(ctx, state, ui, t) {
   ctx.clearRect(0, 0, VIEW_W, VIEW_H);
-  if (state.screen === 'title') { drawTitle(ctx, state, t); if (ui.showHelp) drawHelp(ctx); return; }
+  if (state.screen === 'title') { drawTitle(ctx, state, ui, t); if (ui.showHelp) drawHelp(ctx); return; }
   const g = ctx.createLinearGradient(0, 0, 0, VIEW_H);
   g.addColorStop(0, '#201a2e'); g.addColorStop(1, '#14101e');
   ctx.fillStyle = g; ctx.fillRect(0, 0, VIEW_W, VIEW_H);
@@ -517,8 +634,33 @@ export function draw(ctx, state, ui, t) {
       ctx.strokeStyle = stroke; ctx.lineWidth = 2; ctx.strokeRect(px + 3, py + 3, TILE - 6, TILE - 6);
     }
   };
-  overlay(ui.moveTiles, 'rgba(90,165,255,0.17)', 'rgba(150,205,255,0.9)');
-  overlay(ui.attackTiles, 'rgba(235,80,60,0.20)', 'rgba(255,120,100,0.9)');
+  // danger zone first, so move/attack overlays stay readable on top of it
+  for (const tile of ui.threatTiles || []) {
+    const px = BOARD_X + tile.x * TILE, py = BOARD_Y + tile.y * TILE;
+    ctx.fillStyle = tile.count >= 3 ? 'rgba(190,40,90,0.16)' : tile.count === 2 ? 'rgba(170,50,140,0.10)' : 'rgba(150,60,180,0.05)';
+    ctx.fillRect(px + 2, py + 2, TILE - 4, TILE - 4);
+    ctx.strokeStyle = tile.count >= 2 ? 'rgba(235,140,235,0.55)' : 'rgba(220,120,220,0.32)'; ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(px + 8, py + TILE - 8); ctx.lineTo(px + TILE - 8, py + 8);
+    ctx.stroke();
+  }
+  overlay(ui.moveTiles, 'rgba(80,170,255,0.18)', 'rgba(170,220,255,0.95)');
+  for (const tile of ui.moveTiles) {
+    const c = tileCenter(tile.x, tile.y);
+    ctx.fillStyle = 'rgba(220,242,255,0.9)';
+    ctx.beginPath(); ctx.arc(c.px, c.py + 26, 3, 0, Math.PI * 2); ctx.fill();
+  }
+  // full weapon range ring, then the foes actually in it
+  overlay(ui.rangeTiles || [], 'rgba(235,80,60,0.04)', 'rgba(255,140,110,0.5)');
+  overlay(ui.attackTiles, 'rgba(235,80,60,0.34)', 'rgba(255,110,90,0.98)');
+  for (const tile of ui.attackTiles) {
+    const px = BOARD_X + tile.x * TILE, py = BOARD_Y + tile.y * TILE;
+    ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+    const L = 13;
+    for (const [cx, cy, dx, dy] of [[px + 4, py + 4, 1, 1], [px + TILE - 4, py + 4, -1, 1], [px + 4, py + TILE - 4, 1, -1], [px + TILE - 4, py + TILE - 4, -1, -1]]) {
+      ctx.beginPath(); ctx.moveTo(cx + dx * L, cy); ctx.lineTo(cx, cy); ctx.lineTo(cx, cy + dy * L); ctx.stroke();
+    }
+  }
   overlay(ui.aoeTiles, 'rgba(242,140,40,0.38)', 'rgba(255,180,90,0.95)');
   overlay(ui.healTiles, 'rgba(90,220,140,0.22)', 'rgba(150,255,190,0.9)');
   if (ui.pathPreview && ui.pathPreview.length > 1) {
@@ -529,6 +671,11 @@ export function draw(ctx, state, ui, t) {
       if (i === 0) ctx.moveTo(c.px, c.py); else ctx.lineTo(c.px, c.py);
     });
     ctx.stroke(); ctx.setLineDash([]);
+    const last = ui.pathPreview[ui.pathPreview.length - 1];
+    const lc = tileCenter(last.x, last.y);
+    ctx.fillStyle = '#fff3cf';
+    ctx.beginPath(); ctx.arc(lc.px, lc.py, 6, 0, Math.PI * 2); ctx.fill();
+    text(ctx, `${ui.pathPreview.length - 1}`, lc.px, lc.py + 0.5, 10, '#3a2a10', 'center', 900);
   }
   if (ui.hoverTile) {
     const px = BOARD_X + ui.hoverTile.x * TILE, py = BOARD_Y + ui.hoverTile.y * TILE;
@@ -542,7 +689,7 @@ export function draw(ctx, state, ui, t) {
 
   drawTopBar(ctx, state, t);
   drawSidebar(ctx, state, ui, t);
-  drawBottomBar(ctx, state);
+  drawBottomBar(ctx, state, ui);
   if (state.banner && state.banner.until > t) {
     ctx.globalAlpha = Math.min(1, (state.banner.until - t) * 1.6);
     panel(ctx, 190, 330, 640, 118);
@@ -550,6 +697,6 @@ export function draw(ctx, state, ui, t) {
     wrap(ctx, state.banner.body, 230, 402, 560, 15, DIM, 21);
     ctx.globalAlpha = 1;
   }
-  if (state.screen === 'victory' || state.screen === 'defeat') drawEnd(ctx, state, t);
+  if (state.screen === 'victory' || state.screen === 'defeat') drawEnd(ctx, state, ui, t);
   if (ui.showHelp) drawHelp(ctx);
 }

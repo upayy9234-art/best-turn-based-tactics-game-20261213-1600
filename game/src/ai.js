@@ -57,6 +57,17 @@ export function planEnemyTurn(state, unit) {
       }
     }
 
+    // Defend missions: the attackers make for the shrine itself.
+    if (state.map && state.map.objectiveType === 'defend' && unit.side === 'enemy') {
+      let shrine = null;
+      state.grid.forEach((row, yy) => { const xx = row.indexOf('S'); if (xx >= 0) shrine = { x: xx, y: yy }; });
+      if (shrine) {
+        const dShrine = manhattan(tile, shrine);
+        consider({ path: tile.path, dest: tile, targetId: null, special: null,
+          score: (dShrine === 0 ? 60 : -dShrine * 3) + coverBonus - danger * 0.4 });
+      }
+    }
+
     // No attack from here: advance toward the nearest foe, preferring cover.
     if (foes.length) {
       const nearest = Math.min(...foes.map((f) => manhattan(tile, f)));

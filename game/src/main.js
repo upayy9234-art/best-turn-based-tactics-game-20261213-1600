@@ -10,6 +10,8 @@ import { Effects } from './effects.js';
 import { sfx, startMusic, toggleMute } from './audio.js';
 import { draw } from './render.js';
 import { stageShot } from './shots.js';
+import { attackRangeTiles, enemyThreatTiles } from './threat.js';
+import { newCampaign, difficultyOf, boonsOnOffer, applyBoon, applyLevel, missionRating } from './campaign.js';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
@@ -20,11 +22,13 @@ const state = {
   screen: 'title', mapIndex: 0, map: MAPS[0], grid: MAPS[0].grid,
   units: [], order: [], turnIndex: 0, round: 1, activeId: null,
   log: [], kills: 0, phaseLabel: '', banner: null, campaignDone: false,
+  campaign: newCampaign(), rating: null, boonOffer: [],
 };
 const ui = {
   moveTiles: [], attackTiles: [], aoeTiles: [], healTiles: [],
   pathPreview: null, hoverTile: null, forecast: null, buttons: [],
   focusUnit: null, showHelp: false, hoverButton: null, effects: new Effects(),
+  threatTiles: [], showThreat: true, rangeTiles: [], boonRects: [], difficultyRects: [],
 };
 let mode = 'idle'; // choose | target-special | anim | enemy
 let reach = new Map();
@@ -37,10 +41,14 @@ const alive = (side) => state.units.filter((u) => u.alive && u.side === side);
 
 function makeUnit(cls, name, side, x, y) {
   const c = CLASSES[cls];
+  const b = side === 'player' ? state.campaign.bonus : { hp: 0, atk: 0, def: 0, move: 0, hit: 0, crit: 0 };
+  const diff = side === 'enemy' ? difficultyOf(state.campaign) : { enemyHp: 1, enemyAtk: 0 };
+  const maxHp = Math.round((c.hp + b.hp) * diff.enemyHp);
   return {
     id: nextId++, cls, name, side, x, y,
-    hp: c.hp, maxHp: c.hp, move: c.move, speed: c.speed, atk: c.atk, def: c.def,
-    minRange: c.minRange, maxRange: c.maxRange, hit: c.hit, crit: c.crit,
+    hp: maxHp, maxHp, move: c.move + b.move, speed: c.speed,
+    atk: Math.max(1, c.atk + b.atk + diff.enemyAtk), def: c.def + b.def,
+    minRange: c.minRange, maxRange: c.maxRange, hit: c.hit + b.hit, crit: c.crit + b.crit,
     alive: true, acted: false, moved: false, movedThisRound: false, tilesMoved: 0,
     burning: 0, poisoned: 0, stunned: false, guarding: false, specialCd: 0,
     animPos: null, flash: 0,
@@ -58,7 +66,13 @@ function startMission(index) {
   state.mapIndex = index;
   state.map = MAPS[index];
   state.grid = state.map.grid;
-  state.round = 1; state.kills = 0; state.campaignDone = false;
+  state.round = 1; state.kills = 0; state.campaignDone = false; state.rating = null;
+  if (index === 0 && state.screen !== 'battle') {
+    // A fresh campaign keeps the chosen difficulty, resets the rest.
+    const difficulty = state.campaign.difficulty;
+    state.campaign = newCampaign();
+    state.campaign.difficulty = difficulty;
+  }
   state.log = [];
   nextId = 1;
   state.units = [
@@ -72,6 +86,21 @@ function startMission(index) {
 }
 
 function beginRound() {
+  // Defend objective resolves at the top of a new round.
+  if (state.screen === 'battle' && state.map.objectiveType === 'defend' && state.round > 1) {
+    let shrine = null;
+    state.grid.forEach((row, yy) => { const xx = row.indexOf('S'); if (xx >= 0) shrine = { x: xx, y: yy }; });
+    const occupier = shrine && state.units.find((u) => u.alive && u.side === 'enemy' && u.x === shrine.x && u.y === shrine.y);
+    if (occupier) {
+      state.screen = 'defeat'; state.phaseLabel = 'The shrine has fallen.';
+      sfx.defeat(); log('A foe stands upon the shrine — the dawn is lost.');
+      refreshOverlays(); return;
+    }
+    if (state.round > (state.map.defendRounds || 5)) {
+      winMission('The sun is up and the shrine still stands!');
+      refreshOverlays(); return;
+    }
+  }
   for (const u of state.units) { u.acted = false; u.movedThisRound = false; }
   // Dawn Aura: allies beside the cleric mend a little each round.
   const cleric = alive('player').find((u) => u.cls === 'cleric');
@@ -91,15 +120,27 @@ function beginRound() {
   advanceTurn();
 }
 
+function winMission(reason) {
+  state.screen = 'victory';
+  state.campaignDone = state.mapIndex === MAPS.length - 1;
+  state.rating = missionRating(state);
+  state.campaign.stars[state.mapIndex] = state.rating.stars;
+  state.campaign.xp += 100;
+  state.boonOffer = state.campaignDone ? [] : boonsOnOffer(state.mapIndex);
+  state.phaseLabel = 'Victory!';
+  sfx.victory();
+  log(reason);
+  return true;
+}
+
 function checkEnd() {
   if (state.screen !== 'battle') return true;
+  const type = state.map.objectiveType || 'rout';
+  if (type === 'boss' && !state.units.some((u) => u.alive && u.cls === 'warlord')) {
+    return winMission('Karg the Ashen falls — his guard breaks and flees!');
+  }
   if (alive('enemy').length === 0) {
-    state.screen = 'victory';
-    state.campaignDone = state.mapIndex === MAPS.length - 1;
-    state.phaseLabel = 'Victory!';
-    sfx.victory();
-    log('Victory! The field is yours.');
-    return true;
+    return winMission('Victory! The field is yours.');
   }
   if (alive('player').length === 0) {
     state.screen = 'defeat';
@@ -197,6 +238,8 @@ function specialTargets(unit) {
 
 function refreshOverlays() {
   ui.moveTiles = []; ui.attackTiles = []; ui.aoeTiles = []; ui.healTiles = []; ui.buttons = [];
+  ui.rangeTiles = [];
+  ui.threatTiles = state.screen === 'battle' && ui.showThreat ? enemyThreatTiles(state) : [];
   const unit = active();
   if (state.screen !== 'battle' || !unit || unit.side !== 'player' || mode === 'anim' || mode === 'enemy') return;
   if (mode === 'choose') {
@@ -205,6 +248,7 @@ function refreshOverlays() {
       ui.moveTiles = [...reach.values()].filter((t) => !(t.x === unit.x && t.y === unit.y));
     }
     ui.attackTiles = alive('enemy').filter((e) => canHitFrom(state, unit, unit, e)).map((e) => ({ x: e.x, y: e.y }));
+    ui.rangeTiles = attackRangeTiles(state, unit);
   } else if (mode === 'target-special') {
     if (unit.cls === 'mage') {
       ui.attackTiles = [];
@@ -230,17 +274,17 @@ function buildButtons(unit) {
     defs.push({ id: 'guard', label: '🛡 Guard', enabled: true });
     defs.push({ id: 'wait', label: '⏳ Wait', enabled: true });
     defs.push({ id: 'undo', label: '↩ Undo move', enabled: !!undoSnapshot });
+    defs.push({ id: 'threat', label: `◈ Threat ${ui.showThreat ? 'ON' : 'off'} (X)`, enabled: true, hot: ui.showThreat });
     defs.push({ id: 'help', label: '？ Help (H)', enabled: true });
   } else if (mode === 'target-special') {
     defs.push({ id: 'cancel', label: '✕ Cancel special', enabled: true, hot: true });
     defs.push({ id: 'help', label: '？ Help (H)', enabled: true });
   }
+  const rows = Math.ceil(defs.length / 2);
   ui.buttons = defs.map((d, i) => ({
     ...d,
-    x: 850 + (i % 2) * 202, y: 566 + Math.floor(i / 2) * 40, w: 192, h: 34,
+    x: 850 + (i % 2) * 202, y: 642 - rows * 40 + Math.floor(i / 2) * 40, w: 192, h: 34,
   }));
-  // three rows would collide with the hint line; two columns of three fit 566..686 -> shift up
-  if (defs.length > 4) ui.buttons.forEach((b) => { b.y -= 44; });
 }
 
 // ---------- animation helpers ----------
@@ -269,7 +313,8 @@ function killUnit(unit, by) {
   ui.effects.burst(c.px, c.py - 12, unit.side === 'player' ? '#6eb4ff' : '#ff8a7a', 30, 170);
   ui.effects.text(c.px, c.py, 'FALLEN', unit.side === 'player' ? '#9fd0ff' : '#ffb0a0', 21);
   sfx.death();
-  if (unit.side === 'enemy') state.kills++;
+  if (unit.side === 'enemy') { state.kills++; state.campaign.record.foesFallen++; }
+  else state.campaign.record.heroesFallen++;
   log(by ? `${by.name} defeats ${unit.name}!` : `${unit.name} falls!`);
 }
 
@@ -297,7 +342,9 @@ async function strikeVisual(attacker, defender, opts, token) {
     ui.effects.shake = result.crit ? 9 : 5;
     ui.effects.burst(d.px, d.py - 14, result.crit ? '#ffd166' : '#ff8a7a', result.crit ? 26 : 16, 150);
     ui.effects.text(d.px, d.py, result.crit ? `CRIT ${result.damage}!` : `-${result.damage}`, result.crit ? '#ffd166' : '#fff', result.crit ? 27 : 23);
-    if (result.crit) sfx.crit(); else sfx.hit();
+    if (result.crit) { sfx.crit(); if (attacker.side === 'player') state.campaign.record.crits++; } else sfx.hit();
+    if (attacker.side === 'player') state.campaign.record.damageDealt += result.damage;
+    else state.campaign.record.damageTaken += result.damage;
     log(`${attacker.name} hits ${defender.name} for ${result.damage}${result.crit ? ' (critical!)' : ''}.`);
     if (defender.burning > 0 && attacker.cls === 'mage') log(`${defender.name} is burning!`);
     if (result.killed) killUnit(defender, attacker);
@@ -343,6 +390,8 @@ async function performNova(caster, tile) {
   log(`${caster.name} unleashes Ember Nova${victims.length ? ` on ${victims.map((v) => v.name).join(', ')}` : ' — and hits nothing'}!`);
   for (const v of victims) {
     const dmg = Math.max(2, caster.atk - v.def);
+    if (caster.side === 'player') state.campaign.record.damageDealt += dmg;
+    else state.campaign.record.damageTaken += dmg;
     v.hp = Math.max(0, v.hp - dmg); v.flash = 0.32;
     if (v.hp > 0) v.burning = Math.max(v.burning, 2);
     const vc = tileCenter(v.x, v.y);
@@ -373,6 +422,7 @@ async function performHeal(healer, target) {
   healer.specialCd = 1;
   const amount = healAmount(state, healer, target);
   target.hp += amount; target.burning = 0; target.poisoned = 0;
+  if (healer.side === 'player') state.campaign.record.healing += amount;
   const c = tileCenter(target.x, target.y);
   ui.effects.ring(c.px, c.py, '#9fe8a8');
   ui.effects.text(c.px, c.py, `+${amount}`, '#9fe8a8', 24);
@@ -462,6 +512,12 @@ async function handleTileClick(tile) {
 function handleButton(id) {
   const unit = active();
   if (id === 'help') { ui.showHelp = !ui.showHelp; return; }
+  if (id === 'threat') {
+    ui.showThreat = !ui.showThreat;
+    log(ui.showThreat ? 'Danger zone shown: purple tiles are where foes can strike next turn.' : 'Danger zone hidden.');
+    refreshOverlays();
+    return;
+  }
   if (!unit || unit.side !== 'player' || mode === 'anim' || mode === 'enemy') return;
   sfx.select();
   if (id === 'attack') {
@@ -528,13 +584,33 @@ canvas.addEventListener('mousemove', (evt) => {
   } else ui.pathPreview = null;
 });
 
+function chooseBoon(index) {
+  const boon = state.boonOffer[index];
+  if (!boon || state.screen !== 'victory' || state.campaignDone) return;
+  applyBoon(state.campaign, boon);
+  applyLevel(state.campaign);
+  sfx.heal();
+  startMission(state.mapIndex + 1);
+  log(`Boon chosen: ${boon.name}. Party level ${state.campaign.level}!`);
+}
+
 canvas.addEventListener('click', (evt) => {
   startMusic();
   if (ui.showHelp) { ui.showHelp = false; return; }
-  if (state.screen === 'title') { startMission(0); return; }
-  if (state.screen === 'victory') { startMission(state.campaignDone ? 0 : state.mapIndex + 1); return; }
+  const pos0 = canvasPos(evt);
+  if (state.screen === 'title') {
+    const diff = ui.difficultyRects.find((r) => pos0.x >= r.x && pos0.x <= r.x + r.w && pos0.y >= r.y && pos0.y <= r.y + r.h);
+    if (diff) { state.campaign.difficulty = diff.id; sfx.select(); return; }
+    startMission(0); return;
+  }
+  if (state.screen === 'victory') {
+    if (state.campaignDone) { startMission(0); return; }
+    const idx = ui.boonRects.findIndex((r) => pos0.x >= r.x && pos0.x <= r.x + r.w && pos0.y >= r.y && pos0.y <= r.y + r.h);
+    if (idx >= 0) chooseBoon(idx);
+    return;
+  }
   if (state.screen === 'defeat') { startMission(state.mapIndex); return; }
-  const pos = canvasPos(evt);
+  const pos = pos0;
   const button = ui.buttons.find((b) => pos.x >= b.x && pos.x <= b.x + b.w && pos.y >= b.y && pos.y <= b.y + b.h);
   if (button && button.enabled) { handleButton(button.id); return; }
   const tile = tileAtPos(pos);
@@ -546,11 +622,20 @@ window.addEventListener('keydown', (evt) => {
   if (key === 'h') { ui.showHelp = !ui.showHelp; return; }
   if (key === 'm') { log(toggleMute() ? 'Sound off.' : 'Sound on.'); return; }
   if (ui.showHelp && (key === 'escape' || key === 'enter')) { ui.showHelp = false; return; }
-  if (state.screen === 'title' && (key === 'enter' || key === ' ')) { startMusic(); startMission(0); return; }
-  if ((state.screen === 'victory' || state.screen === 'defeat') && key === 'enter') {
-    startMission(state.screen === 'defeat' ? state.mapIndex : state.campaignDone ? 0 : state.mapIndex + 1);
+  if (state.screen === 'title' && ['1', '2', '3'].includes(key)) {
+    state.campaign.difficulty = ['story', 'normal', 'hard'][Number(key) - 1];
     return;
   }
+  if (state.screen === 'title' && (key === 'enter' || key === ' ')) { startMusic(); startMission(0); return; }
+  if (state.screen === 'victory' && !state.campaignDone && ['1', '2', '3'].includes(key)) {
+    chooseBoon(Number(key) - 1); return;
+  }
+  if ((state.screen === 'victory' || state.screen === 'defeat') && key === 'enter') {
+    if (state.screen === 'victory' && !state.campaignDone) { chooseBoon(0); return; }
+    startMission(state.screen === 'defeat' ? state.mapIndex : 0);
+    return;
+  }
+  if (key === 'x' && state.screen === 'battle') { handleButton('threat'); return; }
   if (state.screen !== 'battle') return;
   if (key === 'r') { startMission(state.mapIndex); return; }
   const unit = active();
@@ -600,5 +685,5 @@ function boot() {
 }
 
 // Exposed for automated play-testing (headless checks drive the real game).
-window.__ashen = { state, ui, startMission, handleTileClick, handleButton, get mode() { return mode; } };
+window.__ashen = { state, ui, startMission, handleTileClick, handleButton, chooseBoon, get mode() { return mode; } };
 boot();

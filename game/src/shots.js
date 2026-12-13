@@ -1,3 +1,6 @@
+import { tileCenter } from './config.js';
+import { boonsOnOffer } from './campaign.js';
+
 // Screenshot staging (?shot=cover|nova|boss|victory&seed=1): puts the real
 // game into a mid-battle moment so screenshots show actual play — grid,
 // range overlays, turn order, forecast — never a mock-up.
@@ -34,7 +37,7 @@ export function stageShot(shot, api) {
     place(state, 'Veil', 6, 2, 15);
     place(state, 'Cinder Mae', 8, 5, 21);
     place(state, 'Hollowfang', 6, 6, 11);
-    place(state, 'Ogrell', 9, 4, 36);
+    place(state, 'Ogrell', 9, 4, 30);
     place(state, 'Pale Knife', 9, 2, 20);
     state.kills = 0;
     state.log = [
@@ -48,7 +51,9 @@ export function stageShot(shot, api) {
     setMode('choose');
     ui.hoverTile = { x: 6, y: 2 };
     ui.focusUnit = archer;
+    ui.showThreat = true;
     refreshOverlays(); updateForecast();
+    ui.pathPreview = [{ x: 4, y: 1 }, { x: 4, y: 2 }, { x: 5, y: 2 }, { x: 5, y: 3 }];
   } else if (shot === 'nova') {
     startMission(1);
     state.round = 2;
@@ -74,7 +79,19 @@ export function stageShot(shot, api) {
     setMode('target-special');
     ui.hoverTile = { x: 5, y: 3 };
     ui.focusUnit = mage;
+    ui.showThreat = false;
     refreshOverlays(); updateForecast();
+    const blast = tileCenter(5, 3);
+    ui.effects.ring(blast.px, blast.py, '#f2994a');
+    ui.effects.burst(blast.px, blast.py - 8, '#f2994a', 42, 220);
+    ui.effects.burst(blast.px, blast.py - 8, '#ffd166', 24, 150);
+    for (const [name, dmg, lift] of [['Maulhand', 9, 26], ['Veil', 11, 0], ['Cinder Mae', 12, 14]]) {
+      const v = state.units.find((u) => u.name === name);
+      const vc = tileCenter(v.x, v.y);
+      v.flash = 0.3;
+      ui.effects.text(vc.px, vc.py - lift, `-${dmg}`, '#ffb26b', 24);
+    }
+    ui.focusUnit = mage;
   } else if (shot === 'boss') {
     startMission(2);
     state.round = 5;
@@ -103,6 +120,7 @@ export function stageShot(shot, api) {
     setMode('choose');
     ui.hoverTile = { x: 5, y: 3 };
     ui.focusUnit = knight;
+    ui.showThreat = true;
     refreshOverlays(); updateForecast();
   } else if (shot === 'victory') {
     startMission(2);
@@ -116,7 +134,13 @@ export function stageShot(shot, api) {
     for (const u of state.units) if (u.side === 'enemy') { u.alive = false; u.hp = 0; }
     state.log = ['Ilya Ember hits Karg the Ashen for 11.', 'Ilya Ember defeats Karg the Ashen!', 'Victory! The field is yours.'];
     state.screen = 'victory';
-    state.campaignDone = true;
+    state.campaignDone = false;
+    state.rating = { stars: 3, heroesStanding: 5 };
+    state.campaign.level = 3;
+    state.campaign.stars = [3, 2, 3];
+    state.campaign.boons = ['banner', 'eye'];
+    state.campaign.record = { damageDealt: 214, damageTaken: 96, healing: 48, crits: 7, foesFallen: 18, heroesFallen: 0 };
+    state.boonOffer = boonsOnOffer(2);
     state.banner = null;
     state.phaseLabel = 'Victory!';
     ui.focusUnit = hero;

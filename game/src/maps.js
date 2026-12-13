@@ -1,11 +1,13 @@
-// Three hand-built missions. Terrain chars are defined in config.js.
-// Each map forces a different plan: a bridge chokepoint, a forest ambush,
-// and a shrine courtyard held by the Warlord.
+// Four hand-built missions. Terrain chars are defined in config.js.
+// Each map forces a different plan and a different win condition: rout the
+// bridge raiders, survive the forest ambush, slay the Warlord himself,
+// then hold the dawn shrine against his remnants.
 export const MAPS = [
   {
     id: 'bridge',
     name: 'Mission I — The Broken Bridge',
-    objective: 'Defeat every raider holding the bridge.',
+    objective: 'Rout: defeat every raider holding the bridge.',
+    objectiveType: 'rout', parRounds: 6,
     intro: 'Raiders hold the only bridge east. Take the hills, bait the brutes onto the span, and shoot them down.',
     grid: [
       '..F....~.F.',
@@ -30,7 +32,8 @@ export const MAPS = [
   {
     id: 'wood',
     name: 'Mission II — Ambush in the Emberwood',
-    objective: 'Survive the ambush and rout the cult.',
+    objective: 'Rout: survive the ambush and break the cult.',
+    objectiveType: 'rout', parRounds: 6,
     intro: 'The Emberwood burns low and slow. Cover is everywhere — use it, and mind the knives in the trees.',
     grid: [
       'F..F...F..F',
@@ -56,7 +59,8 @@ export const MAPS = [
   {
     id: 'shrine',
     name: 'Mission III — The Ashen Tyrant',
-    objective: 'Defeat the Warlord and break the Ashen Banner.',
+    objective: 'Slay the Warlord: fell Karg the Ashen and his guard breaks.',
+    objectiveType: 'boss', parRounds: 6,
     intro: 'The Tyrant waits in the shrine court. Hold the shrine, split his guard, and bring the banner down.',
     grid: [
       '..#..S..#..',
@@ -77,6 +81,34 @@ export const MAPS = [
       { cls: 'hexer', name: 'Ash Brother', x: 7, y: 1 },
       { cls: 'stinger', name: 'Pale Knife', x: 2, y: 4 },
       { cls: 'stinger', name: 'Veil', x: 8, y: 4 },
+    ],
+  },
+  {
+    id: 'dawn',
+    name: 'Mission IV — Hold the Dawn',
+    objective: 'Defend: keep the Sun Shrine for 5 rounds. No foe may end a round upon it.',
+    objectiveType: 'defend', parRounds: 5, defendRounds: 5,
+    intro: 'The banner is down, but its remnants come for the shrine at first light. Hold the court until the sun is up.',
+    grid: [
+      '..F..S..F..',
+      '.F..===..F.',
+      '....#.#....',
+      '.H..===..H.',
+      '..F.....F..',
+      '.F..~B~..F.',
+      '....~.~....',
+      '..H..B..H..',
+    ],
+    playerSpawns: [[4, 2], [6, 2], [3, 3], [7, 3], [5, 1]],
+    enemies: [
+      { cls: 'brute', name: 'Ogrell', x: 5, y: 7 },
+      { cls: 'stinger', name: 'Veil', x: 2, y: 6 },
+      { cls: 'stinger', name: 'Pale Knife', x: 8, y: 6 },
+      { cls: 'hexer', name: 'Cinder Mae', x: 4, y: 7 },
+      { cls: 'hexer', name: 'Ash Brother', x: 6, y: 7 },
+      { cls: 'skitter', name: 'Hollowfang', x: 1, y: 4 },
+      { cls: 'skitter', name: 'Gloam', x: 9, y: 4 },
+      { cls: 'brute', name: 'Maulhand', x: 5, y: 6 },
     ],
   },
 ];
