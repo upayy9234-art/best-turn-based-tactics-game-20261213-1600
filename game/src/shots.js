@@ -44,6 +44,7 @@ export function stageShot(shot, api) {
       'Ilya Ember hits Maulhand for 8. Maulhand is burning!',
       'Hollowfang misses Corin Vale (71 vs 64% — Emberwood cover -18% hit).',
       'Sister Dawn mends Ser Branna for 12 HP.',
+      'Intent badges: Veil means to strike Wren — shoot first.',
       "Wren Thorn's turn — high ground extends her bow to range 4.",
     ];
     setActive(state, archer, ['Hollowfang', 'Veil', 'Pale Knife']);
@@ -100,7 +101,8 @@ export function stageShot(shot, api) {
     place(state, 'Wren Thorn', 1, 3, 16);
     place(state, 'Ilya Ember', 8, 4, 14);
     place(state, 'Sister Dawn', 5, 4, 20);
-    place(state, 'Karg the Ashen', 5, 3, 31);
+    const warlord = place(state, 'Karg the Ashen', 5, 3, 19);
+    warlord.enraged = true; warlord.atk += 2; // second phase, as checkEnrage leaves him
     place(state, 'Ogrell', 3, 2, 22);
     place(state, 'Maulhand', 7, 2, 27);
     place(state, 'Cinder Mae', 3, 1, 12);
@@ -112,8 +114,8 @@ export function stageShot(shot, api) {
     state.kills = 0;
     state.log = [
       'Wren Thorn hits Cinder Mae for 9 from the high ground.',
-      'Karg the Ashen sweeps Ser Branna and Corin Vale!',
-      'Ser Branna and Corin Vale flank the Tyrant — strike now.',
+      'Karg the Ashen ENRAGES — +2 ATK!',
+      'Ser Branna and Corin Vale flank the Tyrant — support strike ready.',
     ];
     setActive(state, knight, ['Pale Knife', 'Veil', 'Wren Thorn', 'Corin Vale']);
     state.phaseLabel = "Ser Branna's turn — the Tyrant is flanked.";

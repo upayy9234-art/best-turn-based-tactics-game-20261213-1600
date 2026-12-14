@@ -13,6 +13,15 @@ export function forecast(state, attacker, defender, opts = {}) {
 
   if (opts.special === 'shield-slam') { dmg += 4; reasons.push('Shield Slam +4 damage'); }
   if (opts.special === 'piercing') reasons.push('Piercing Shot ignores cover');
+  if (attacker.enraged) reasons.push('Enraged: the Tyrant hits harder');
+  // Support strike: an ally already beside the target joins the blow, so
+  // surrounding a foe pays twice — flank bonus and a supporting hit.
+  const supporter = state.units.find((u) => u.alive && u.side === attacker.side
+    && u !== attacker && manhattan(u, defender) === 1);
+  if (supporter && !opts.noSupport) {
+    dmg += 2;
+    reasons.push(`Support strike +2 (${supporter.name} joins in)`);
+  }
   if (aTerr === 'H') { hit += 10; reasons.push('High ground +10% hit'); if (ranged) { dmg += 1; reasons.push('High ground +1 damage'); } }
   if (!opts.pierce && dTerr.cover) { hit -= dTerr.cover; reasons.push(`${dTerr.name} cover -${dTerr.cover}% hit`); }
   const flanked = isFlanked(state, attacker, defender);

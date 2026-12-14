@@ -40,8 +40,9 @@ export function planEnemyTurn(state, unit) {
       consider({ path: tile.path, dest: tile, targetId: foe.id, special: null, score });
     }
 
-    // Area specials: hexer nova and warlord sweep love a cluster.
-    if (unit.cls === 'hexer' || unit.cls === 'mage') {
+    // Area specials: hexer nova and warlord sweep love a cluster. The AI
+    // respects the same cooldowns the player lives under.
+    if ((unit.cls === 'hexer' || unit.cls === 'mage') && !unit.specialCd) {
       for (const foe of foes) {
         if (manhattan(tile, foe) > 2 || manhattan(tile, foe) < 1) continue;
         const cluster = foes.filter((o) => manhattan(o, foe) <= 1).length;
@@ -50,7 +51,7 @@ export function planEnemyTurn(state, unit) {
         }
       }
     }
-    if (unit.cls === 'warlord' || unit.cls === 'lancer') {
+    if ((unit.cls === 'warlord' || unit.cls === 'lancer') && !unit.specialCd) {
       const adjacent = foes.filter((o) => manhattan(tile, o) === 1);
       if (adjacent.length >= 2) {
         consider({ path: tile.path, dest: tile, targetId: adjacent[0].id, special: 'sweep', score: 14 + adjacent.length * 8 + coverBonus - danger });
@@ -66,6 +67,13 @@ export function planEnemyTurn(state, unit) {
         consider({ path: tile.path, dest: tile, targetId: null, special: null,
           score: (dShrine === 0 ? 60 : -dShrine * 3) + coverBonus - danger * 0.4 });
       }
+    }
+
+    // A badly hurt foe with no good trade braces instead of feeding itself
+    // to the line: guarding in cover beats dying for one weak swing.
+    if (hurt && danger > 2) {
+      consider({ path: tile.path, dest: tile, targetId: null, special: 'guard',
+        score: 3 + coverBonus - danger * 0.25 });
     }
 
     // No attack from here: advance toward the nearest foe, preferring cover.

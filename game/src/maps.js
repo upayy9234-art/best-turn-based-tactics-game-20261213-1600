@@ -1,13 +1,19 @@
 // Four hand-built missions. Terrain chars are defined in config.js.
 // Each map forces a different plan and a different win condition: rout the
 // bridge raiders, survive the forest ambush, slay the Warlord himself,
-// then hold the dawn shrine against his remnants.
+// then hold the dawn shrine against his remnants. Each mission also carries
+// its own light: dawn fields, a burning wood, a stone court, first sunrise.
+// Two missions call reinforcements mid-battle, telegraphed a round ahead.
 export const MAPS = [
   {
     id: 'bridge',
     name: 'Mission I — The Broken Bridge',
     objective: 'Rout: defeat every raider holding the bridge.',
     objectiveType: 'rout', parRounds: 6,
+    theme: {
+      bg: ['#22304a', '#141c2e'], particle: 'rgba(255,233,168,',
+      tiles: { '.': ['#64824a', '#587440'], '=': ['#a8895e', '#9a7a52'], F: ['#4c6e3e', '#436335'], H: ['#87934f', '#7a8646'], '~': ['#2b6584', '#245a78'], B: ['#96754f', '#8a6a46'], '#': ['#62626c', '#585862'], S: ['#9a8f66', '#8f845c'] },
+    },
     intro: 'Raiders hold the only bridge east. Take the hills, bait the brutes onto the span, and shoot them down.',
     grid: [
       '..F....~.F.',
@@ -34,7 +40,18 @@ export const MAPS = [
     name: 'Mission II — Ambush in the Emberwood',
     objective: 'Rout: survive the ambush and break the cult.',
     objectiveType: 'rout', parRounds: 6,
-    intro: 'The Emberwood burns low and slow. Cover is everywhere — use it, and mind the knives in the trees.',
+    theme: {
+      bg: ['#3d2118', '#1e120e'], particle: 'rgba(242,153,74,',
+      tiles: { '.': ['#6e4c2e', '#624328'], '=': ['#9a7350', '#8a6544'], F: ['#7a3b22', '#6b3320'], H: ['#8a6a3a', '#7c5e32'], '~': ['#2b6584', '#245a78'], B: ['#96754f', '#8a6a46'], '#': ['#5a4a52', '#50424a'], S: ['#a08a58', '#937e4e'] },
+    },
+    reinforcements: {
+      round: 3,
+      units: [
+        { cls: 'skitter', name: 'Emberfang', x: 0, y: 0 },
+        { cls: 'stinger', name: 'Ash Knife', x: 10, y: 7 },
+      ],
+    },
+    intro: 'The Emberwood burns low and slow. Cover is everywhere — use it, and mind the knives in the trees. More cultists are coming.',
     grid: [
       'F..F...F..F',
       '.F..##...F.',
@@ -61,7 +78,11 @@ export const MAPS = [
     name: 'Mission III — The Ashen Tyrant',
     objective: 'Slay the Warlord: fell Karg the Ashen and his guard breaks.',
     objectiveType: 'boss', parRounds: 6,
-    intro: 'The Tyrant waits in the shrine court. Hold the shrine, split his guard, and bring the banner down.',
+    theme: {
+      bg: ['#2a2438', '#161222'], particle: 'rgba(200,180,255,',
+      tiles: { '.': ['#5f5a6e', '#544f63'], '=': ['#8a7a68', '#7c6c5c'], F: ['#4a5d4e', '#415244'], H: ['#6e6a7a', '#615d6e'], '~': ['#2b6584', '#245a78'], B: ['#96754f', '#8a6a46'], '#': ['#4c4c58', '#43434e'], S: ['#a89a6e', '#9c8e62'] },
+    },
+    intro: 'The Tyrant waits in the shrine court. Split his guard and bring the banner down — but wound him and his wrath doubles his blows.',
     grid: [
       '..#..S..#..',
       '.F..===..F.',
@@ -86,8 +107,18 @@ export const MAPS = [
   {
     id: 'dawn',
     name: 'Mission IV — Hold the Dawn',
-    objective: 'Defend: keep the Sun Shrine for 5 rounds. No foe may end a round upon it.',
-    objectiveType: 'defend', parRounds: 5, defendRounds: 5,
+    objective: 'Defend: keep the Sun Shrine for 4 rounds. No foe may end a round upon it.',
+    objectiveType: 'defend', parRounds: 4, defendRounds: 4,
+    theme: {
+      bg: ['#3a2f3d', '#1c1626'], particle: 'rgba(255,214,140,',
+      tiles: { '.': ['#7a8448', '#6c783f'], '=': ['#b08d5e', '#a07e52'], F: ['#4e6e3e', '#446335'], H: ['#98a054', '#8a904a'], '~': ['#2f7a8c', '#286a7a'], B: ['#a3805c', '#94744f'], '#': ['#6a6258', '#5e574e'], S: ['#b3a06e', '#a69262'] },
+    },
+    reinforcements: {
+      round: 3,
+      units: [
+        { cls: 'skitter', name: 'Dawnfang', x: 10, y: 7 },
+      ],
+    },
     intro: 'The banner is down, but its remnants come for the shrine at first light. Hold the court until the sun is up.',
     grid: [
       '..F..S..F..',
@@ -106,8 +137,8 @@ export const MAPS = [
       { cls: 'stinger', name: 'Pale Knife', x: 8, y: 6 },
       { cls: 'hexer', name: 'Cinder Mae', x: 4, y: 7 },
       { cls: 'hexer', name: 'Ash Brother', x: 6, y: 7 },
-      { cls: 'skitter', name: 'Hollowfang', x: 1, y: 4 },
-      { cls: 'skitter', name: 'Gloam', x: 9, y: 4 },
+      { cls: 'skitter', name: 'Hollowfang', x: 1, y: 5 },
+      { cls: 'skitter', name: 'Gloam', x: 9, y: 5 },
       { cls: 'brute', name: 'Maulhand', x: 5, y: 6 },
     ],
   },

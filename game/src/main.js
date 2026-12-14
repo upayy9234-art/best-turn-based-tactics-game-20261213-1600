@@ -29,6 +29,7 @@ const ui = {
   pathPreview: null, hoverTile: null, forecast: null, buttons: [],
   focusUnit: null, showHelp: false, hoverButton: null, effects: new Effects(),
   threatTiles: [], showThreat: true, rangeTiles: [], boonRects: [], difficultyRects: [],
+  intents: {}, intentKey: '', coach: '',
 };
 let mode = 'idle'; // choose | target-special | anim | enemy
 let reach = new Map();
@@ -51,6 +52,7 @@ function makeUnit(cls, name, side, x, y) {
     minRange: c.minRange, maxRange: c.maxRange, hit: c.hit + b.hit, crit: c.crit + b.crit,
     alive: true, acted: false, moved: false, movedThisRound: false, tilesMoved: 0,
     burning: 0, poisoned: 0, stunned: false, guarding: false, specialCd: 0,
+    potion: side === 'player', enraged: false, phoenixUsed: false,
     animPos: null, flash: 0,
   };
 }
@@ -67,6 +69,7 @@ function startMission(index) {
   state.map = MAPS[index];
   state.grid = state.map.grid;
   state.round = 1; state.kills = 0; state.campaignDone = false; state.rating = null;
+  state.reinforced = false; ui.intents = {}; ui.intentKey = '';
   if (index === 0 && state.screen !== 'battle') {
     // A fresh campaign keeps the chosen difficulty, resets the rest.
     const difficulty = state.campaign.difficulty;
@@ -85,6 +88,44 @@ function startMission(index) {
   beginRound();
 }
 
+// Mid-battle reinforcements arrive at the top of their round, on the
+// nearest free passable tile to their entry point. The coach line warns
+// the player a round ahead, so the wave is a plan, not an ambush tax.
+function spawnReinforcements() {
+  const wave = state.map.reinforcements;
+  if (!wave || state.reinforced || state.round !== wave.round) return;
+  state.reinforced = true;
+  const names = [];
+  for (const spec of wave.units) {
+    let spot = null;
+    for (let r = 0; r < 6 && !spot; r++) {
+      for (let y = 0; y < state.grid.length && !spot; y++) {
+        for (let x = 0; x < state.grid[y].length; x++) {
+          if (Math.abs(x - spec.x) + Math.abs(y - spec.y) !== r) continue;
+          if (!terrainAt(state, x, y).pass || unitAt(state, x, y)) continue;
+          spot = { x, y }; break;
+        }
+      }
+    }
+    if (!spot) continue;
+    const unit = makeUnit(spec.cls, spec.name, 'enemy', spot.x, spot.y);
+    state.units.push(unit);
+    names.push(spec.name);
+    const c = tileCenter(spot.x, spot.y);
+    ui.effects.burst(c.px, c.py - 12, '#ff8a7a', 22, 150);
+    ui.effects.text(c.px, c.py, 'REINFORCEMENT', '#ffb0a0', 15);
+  }
+  if (names.length) {
+    state.banner = {
+      title: 'Reinforcements!',
+      body: `${names.join(' and ')} ${names.length > 1 ? 'join' : 'joins'} the fight. Watch the intent badges.`,
+      until: performance.now() / 1000 + 3.4,
+    };
+    log(`Reinforcements arrive: ${names.join(', ')}!`);
+    sfx.turn();
+  }
+}
+
 function beginRound() {
   // Defend objective resolves at the top of a new round.
   if (state.screen === 'battle' && state.map.objectiveType === 'defend' && state.round > 1) {
@@ -101,6 +142,7 @@ function beginRound() {
       refreshOverlays(); return;
     }
   }
+  spawnReinforcements();
   for (const u of state.units) { u.acted = false; u.movedThisRound = false; }
   // Dawn Aura: allies beside the cleric mend a little each round.
   const cleric = alive('player').find((u) => u.cls === 'cleric');
@@ -236,9 +278,62 @@ function specialTargets(unit) {
   return alive('enemy').filter((u) => canHitFrom(state, unit, unit, u));
 }
 
+// Enemy intent telegraphs: run the real AI planner for every foe that has
+// not acted yet and publish what it would do if its turn came now — strike
+// whom, blast, sweep, guard, or advance where. Recomputed whenever the
+// board changes, so moving a hero visibly rewrites the enemy's plans.
+function computeIntents() {
+  if (state.screen !== 'battle') { ui.intents = {}; ui.intentKey = ''; return; }
+  const key = state.mapIndex + ':' + state.round + ':' + state.activeId + ':'
+    + state.units.map((u) => `${u.id},${u.x},${u.y},${u.hp},${u.alive ? 1 : 0}${u.acted ? 1 : 0}${u.stunned ? 1 : 0}${u.specialCd}`).join(';');
+  if (key === ui.intentKey) return;
+  ui.intentKey = key;
+  const intents = {};
+  for (const foe of state.units) {
+    if (!foe.alive || foe.side !== 'enemy' || foe.acted || foe.stunned) continue;
+    const plan = planEnemyTurn(state, foe);
+    intents[foe.id] = {
+      targetId: plan.targetId, special: plan.special,
+      dest: plan.dest ? { x: plan.dest.x, y: plan.dest.y } : { x: foe.x, y: foe.y },
+    };
+  }
+  ui.intents = intents;
+}
+
+// One contextual coaching line: what a good commander would notice now.
+function coachTip() {
+  if (state.screen !== 'battle') return '';
+  const wave = state.map.reinforcements;
+  if (wave && !state.reinforced && state.round === wave.round - 1) {
+    return '⚠ Reinforcements arrive next round — finish wounded foes now.';
+  }
+  const warlord = state.units.find((u) => u.alive && u.cls === 'warlord');
+  if (warlord && !warlord.enraged && warlord.hp <= warlord.maxHp * 0.65) {
+    return '⚠ Wound Karg past half and he enrages: +2 ATK. Burst him down.';
+  }
+  if (state.map.objectiveType === 'defend') {
+    return 'Hold the shrine: no foe may end a round standing on it.';
+  }
+  const unit = active();
+  if (unit && unit.side === 'player') {
+    if (unit.hp <= unit.maxHp * 0.35 && unit.potion) return `🧪 ${unit.name} is hurt — a potion (Q) heals without the Cleric.`;
+    const tips = {
+      knight: 'Shield Slam can stun. Park Branna beside allies for Bulwark.',
+      lancer: 'Momentum: the farther Corin rides, the harder he hits.',
+      archer: 'High ground stretches Wren to range 4. Piercing ignores cover.',
+      mage: 'Ember Nova loves clusters — check intent badges before you blast.',
+      cleric: 'Mend cleanses burning and poison. Dawn Aura heals neighbours.',
+    };
+    if (state.round <= 2 && tips[unit.cls]) return tips[unit.cls];
+  }
+  return 'Red badges = enemy intent · Purple = threat tiles.';
+}
+
 function refreshOverlays() {
   ui.moveTiles = []; ui.attackTiles = []; ui.aoeTiles = []; ui.healTiles = []; ui.buttons = [];
   ui.rangeTiles = [];
+  computeIntents();
+  ui.coach = coachTip();
   ui.threatTiles = state.screen === 'battle' && ui.showThreat ? enemyThreatTiles(state) : [];
   const unit = active();
   if (state.screen !== 'battle' || !unit || unit.side !== 'player' || mode === 'anim' || mode === 'enemy') return;
@@ -271,6 +366,8 @@ function buildButtons(unit) {
     defs.push({ id: 'attack', label: `⚔ Attack${foesInRange.length ? '' : ' (no target)'}`, enabled: foesInRange.length > 0, hot: foesInRange.length > 0 });
     const cd = unit.specialCd > 0;
     defs.push({ id: 'special', label: `✦ ${CLASSES[unit.cls].special}${cd ? ` (${unit.specialCd})` : ''}`, enabled: !cd, hot: false });
+    const potionHeal = state.campaign.boons.includes('wind') ? 14 : 8;
+    defs.push({ id: 'potion', label: unit.potion ? `🧪 Potion +${potionHeal} (Q)` : '🧪 Potion used', enabled: unit.potion && unit.hp < unit.maxHp });
     defs.push({ id: 'guard', label: '🛡 Guard', enabled: true });
     defs.push({ id: 'wait', label: '⏳ Wait', enabled: true });
     defs.push({ id: 'undo', label: '↩ Undo move', enabled: !!undoSnapshot });
@@ -283,7 +380,7 @@ function buildButtons(unit) {
   const rows = Math.ceil(defs.length / 2);
   ui.buttons = defs.map((d, i) => ({
     ...d,
-    x: 850 + (i % 2) * 202, y: 642 - rows * 40 + Math.floor(i / 2) * 40, w: 192, h: 34,
+    x: 850 + (i % 2) * 202, y: 650 - rows * 40 + Math.floor(i / 2) * 40, w: 192, h: 34,
   }));
 }
 
@@ -307,7 +404,42 @@ async function animateMove(unit, path, token) {
   unit.moved = true; unit.movedThisRound = true;
 }
 
+// The Tyrant's second phase: at half health Karg enrages — +2 ATK for the
+// rest of the battle, announced so the player can plan the burst.
+function checkEnrage(unit) {
+  if (!unit || unit.cls !== 'warlord' || !unit.alive || unit.enraged) return;
+  if (unit.hp > unit.maxHp / 2) return;
+  unit.enraged = true;
+  unit.atk += 2;
+  const c = tileCenter(unit.x, unit.y);
+  ui.effects.text(c.px, c.py, 'ENRAGED!', '#ff6b5e', 24);
+  ui.effects.burst(c.px, c.py - 14, '#e05a4e', 30, 190);
+  ui.effects.shake = Math.max(ui.effects.shake, 8);
+  state.banner = {
+    title: 'The Tyrant Enrages!',
+    body: 'Karg the Ashen is wounded past half — his blows now land for +2 damage. Finish him quickly.',
+    until: performance.now() / 1000 + 3.2,
+  };
+  log('Karg the Ashen ENRAGES — +2 ATK!');
+  sfx.crit();
+}
+
 function killUnit(unit, by) {
+  // Phoenix Feather boon: a hero rises once per mission at half HP.
+  if (unit.side === 'player' && !unit.phoenixUsed
+      && state.campaign.boons.includes('phoenix')) {
+    unit.phoenixUsed = true;
+    unit.alive = true;
+    unit.hp = Math.ceil(unit.maxHp / 2);
+    unit.burning = 0; unit.poisoned = 0;
+    const c = tileCenter(unit.x, unit.y);
+    ui.effects.ring(c.px, c.py, '#f2994a');
+    ui.effects.burst(c.px, c.py - 12, '#ffb26b', 34, 200);
+    ui.effects.text(c.px, c.py, 'RISES AGAIN!', '#ffd166', 20);
+    log(`${unit.name} rises again on phoenix fire at ${unit.hp} HP!`);
+    sfx.heal();
+    return;
+  }
   unit.alive = false; unit.hp = 0;
   const c = tileCenter(unit.x, unit.y);
   ui.effects.burst(c.px, c.py - 12, unit.side === 'player' ? '#6eb4ff' : '#ff8a7a', 30, 170);
@@ -348,6 +480,7 @@ async function strikeVisual(attacker, defender, opts, token) {
     log(`${attacker.name} hits ${defender.name} for ${result.damage}${result.crit ? ' (critical!)' : ''}.`);
     if (defender.burning > 0 && attacker.cls === 'mage') log(`${defender.name} is burning!`);
     if (result.killed) killUnit(defender, attacker);
+    else checkEnrage(defender);
   } else {
     ui.effects.text(d.px, d.py, 'MISS', '#cfd8dc', 21);
     sfx.miss();
@@ -397,6 +530,7 @@ async function performNova(caster, tile) {
     const vc = tileCenter(v.x, v.y);
     ui.effects.text(vc.px, vc.py, `-${dmg}`, '#ffb26b', 23);
     if (v.hp <= 0) killUnit(v, caster);
+    else checkEnrage(v);
   }
   await sleep(560);
   if (token !== missionToken) return;
@@ -443,8 +577,19 @@ async function runEnemyTurn(unit, token) {
   const target = plan.targetId ? state.units.find((u) => u.id === plan.targetId && u.alive) : null;
   if (plan.special === 'nova' && target) { await performNova(unit, { x: target.x, y: target.y }); return; }
   if (plan.special === 'sweep') { await performSweep(unit); return; }
+  if (plan.special === 'guard') {
+    unit.guarding = true;
+    log(`${unit.name} braces in cover, guarding (−3 damage taken).`);
+    await sleep(380);
+    if (token === missionToken && !checkEnd()) endActiveTurn();
+    return;
+  }
   if (target && canHitFrom(state, unit, unit, target)) {
-    const opts = unit.cls === 'stinger' ? { special: 'venom' } : unit.cls === 'brute' ? { special: 'shield-slam' } : {};
+    // Venom and the brute's slam are specials too: same 2-turn cooldown
+    // the heroes live under, not a free rider on every single swing.
+    let opts = {};
+    if (!unit.specialCd && unit.cls === 'stinger') { opts = { special: 'venom' }; unit.specialCd = 2; }
+    else if (!unit.specialCd && unit.cls === 'brute') { opts = { special: 'shield-slam' }; unit.specialCd = 2; }
     await performAttack(unit, target, opts);
     return;
   }
@@ -536,6 +681,18 @@ function handleButton(id) {
           : `Choose a target for ${CLASSES[unit.cls].special}.`;
       refreshOverlays();
     }
+  } else if (id === 'potion') {
+    if (!unit.potion || unit.hp >= unit.maxHp) return;
+    unit.potion = false;
+    const amount = Math.min(state.campaign.boons.includes('wind') ? 14 : 8, unit.maxHp - unit.hp);
+    unit.hp += amount;
+    state.campaign.record.healing += amount;
+    const c = tileCenter(unit.x, unit.y);
+    ui.effects.ring(c.px, c.py, '#9fe8a8');
+    ui.effects.text(c.px, c.py, `+${amount} 🧪`, '#9fe8a8', 22);
+    sfx.heal();
+    log(`${unit.name} drinks a potion and recovers ${amount} HP.`);
+    endActiveTurn();
   } else if (id === 'guard') {
     unit.guarding = true;
     log(`${unit.name} guards (−3 damage taken until next turn).`);
@@ -545,7 +702,7 @@ function handleButton(id) {
     endActiveTurn();
   } else if (id === 'undo' && undoSnapshot) {
     unit.x = undoSnapshot.x; unit.y = undoSnapshot.y;
-    unit.moved = false; unit.tilesMoved = 0; undoSnapshot = null;
+    unit.moved = false; unit.movedThisRound = false; unit.tilesMoved = 0; undoSnapshot = null;
     state.phaseLabel = `${unit.name}'s turn — move, then act.`;
     refreshOverlays(); updateForecast();
   } else if (id === 'cancel') {
@@ -659,6 +816,7 @@ window.addEventListener('keydown', (evt) => {
   } else if (key === 'enter' && ui.hoverTile) handleTileClick(ui.hoverTile);
   else if (key === ' ') { evt.preventDefault(); handleButton('wait'); }
   else if (key === 'g') handleButton('guard');
+  else if (key === 'q') handleButton('potion');
   else if (key === 'u') handleButton('undo');
   else if (key === 'escape' && mode === 'target-special') handleButton('cancel');
 });
@@ -685,5 +843,5 @@ function boot() {
 }
 
 // Exposed for automated play-testing (headless checks drive the real game).
-window.__ashen = { state, ui, startMission, handleTileClick, handleButton, chooseBoon, get mode() { return mode; } };
+window.__ashen = { state, ui, startMission, handleTileClick, handleButton, chooseBoon, computeIntents, checkEnrage, spawnReinforcements, get mode() { return mode; } };
 boot();

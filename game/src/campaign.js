@@ -16,6 +16,8 @@ export const BOONS = [
   { id: 'eye', name: 'Thornwatch Eye', icon: '◎', blurb: 'Every hero: +8% hit chance.', bonus: { hit: 8 } },
   { id: 'aegis', name: 'Shrine Aegis', icon: '⛨', blurb: 'Every hero: +1 DEF.', bonus: { def: 1 } },
   { id: 'heart', name: 'Second Heart', icon: '♥', blurb: 'Every hero: +4 max HP, +4% hit.', bonus: { hp: 4, hit: 4 } },
+  { id: 'phoenix', name: 'Phoenix Feather', icon: '🪶', blurb: 'Each hero rises once per mission at half HP instead of falling.', bonus: {} },
+  { id: 'wind', name: 'Second Wind', icon: '✚', blurb: 'Potions heal 14 HP instead of 8. Every hero: +2 max HP.', bonus: { hp: 2 } },
 ];
 
 export function newCampaign() {
